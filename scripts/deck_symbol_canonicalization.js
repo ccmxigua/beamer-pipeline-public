@@ -6,15 +6,15 @@ function uniqueStrings(values) {
 
 function normalizeSimpleSubscriptNotation(symbol) {
   return String(symbol || "").replace(
-    /^((?:\\[A-Za-z]+)|[A-Za-z]|[ΔΩωγθαβφνδμξεϵ])_([A-Za-z0-9]+)$/u,
+    /^((?:\\[A-Za-z]+)|[A-Za-z]|\p{Script=Greek})_([A-Za-z0-9]+)$/u,
     "$1_{$2}",
   );
 }
 
 function normalizeLooseSubscriptBraces(symbol) {
   return String(symbol || "")
-    .replace(/^((?:\\[A-Za-z]+)|[A-Za-z]+|[ΔΩωγθαβφνδμξεϵ])_([A-Za-z0-9]+)\}+$/u, "$1_{$2}")
-    .replace(/^((?:\\[A-Za-z]+)|[A-Za-z]+|[ΔΩωγθαβφνδμξεϵ])_\{([^{}]+)\}\}+$/u, "$1_{$2}");
+    .replace(/^((?:\\[A-Za-z]+)|[A-Za-z]+|\p{Script=Greek})_([A-Za-z0-9]+)\}+$/u, "$1_{$2}")
+    .replace(/^((?:\\[A-Za-z]+)|[A-Za-z]+|\p{Script=Greek})_\{([^{}]+)\}\}+$/u, "$1_{$2}");
 }
 
 const STYLED_LATIN_LETTER_MAP = new Map([
@@ -130,6 +130,24 @@ function canonicalizeSymbolToken(symbol) {
     ["ξ", "\\xi"],
     ["ε", "\\varepsilon"],
     ["ϵ", "\\varepsilon"],
+    ["η", "\\eta"],
+    ["ζ", "\\zeta"],
+    ["κ", "\\kappa"],
+    ["ϰ", "\\varkappa"],
+    ["ρ", "\\rho"],
+    ["ϱ", "\\varrho"],
+    ["ς", "\\varsigma"],
+    ["υ", "\\upsilon"],
+    ["χ", "\\chi"],
+    ["ψ", "\\psi"],
+    ["ϖ", "\\varpi"],
+    ["Η", "\\Eta"],
+    ["Ζ", "\\Zeta"],
+    ["Κ", "\\Kappa"],
+    ["Ρ", "\\Rho"],
+    ["Υ", "\\Upsilon"],
+    ["Χ", "\\Chi"],
+    ["Ψ", "\\Psi"],
   ]);
   const combiningAccentMap = new Map([
     ["\u0300", "grave"],
@@ -397,49 +415,265 @@ function isLikelyDerivativeSubscriptToken(token) {
   return /^[A-Za-z]_\{?(?:[A-Za-z]{2,}|\\[A-Za-z]+\\[A-Za-z]+)\}?$/.test(value);
 }
 
-function extractLikelyMathSymbolsFromEquationText(text) {
+const TEX_SYMBOL_PARSER_VERSION = "tex-symbol-scanner/v2";
+
+const TEX_STRUCTURAL_COMMANDS = new Set([
+  "frac", "tfrac", "dfrac", "binom", "sqrt", "sum", "prod", "coprod", "int", "iint", "iiint", "oint",
+  "bigcup", "bigcap", "bigvee", "bigwedge", "lim", "min", "max", "sup", "inf", "log", "ln", "exp",
+  "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "arcsin", "arccos", "arctan",
+  "arg", "det", "dim", "gcd", "lcm", "rank", "trace", "tr", "ker", "deg", "partial", "nabla", "infty",
+  "ell", "hbar", "Re", "Im", "Pr", "left", "right", "bigl", "bigr", "Bigl", "Bigr", "Big", "Bigg",
+  "leftrightarrow", "leftarrow", "rightarrow", "mapsto", "to", "in", "notin", "times", "cdot", "cdots",
+  "ldots", "vdots", "ddots", "le", "leq", "ge", "geq", "neq", "approx", "sim", "equiv", "pm", "mp",
+  "otimes", "oplus", "emptyset", "varnothing", "colon", "mid", "vert", "parallel", "perp", "land", "lor",
+  "neg", "wedge", "vee", "forall", "exists", "textstyle", "scriptstyle", "scriptscriptstyle", "displaystyle",
+  "label", "ref", "eqref", "autoref", "cref", "Cref", "cite", "tag", "nonumber", "includegraphics", "begin", "end",
+  "array", "hline", "toprule", "midrule", "bottomrule", "quad", "qquad", "hspace", "vspace", "!", ",", ";", ":",
+]);
+
+const TEX_SEMANTIC_COMMANDS = new Set([
+  "partial", "nabla", "infty", "ell", "hbar", "Re", "Im", "Pr",
+  "alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "eta", "theta", "vartheta", "iota",
+  "kappa", "varkappa", "lambda", "mu", "nu", "xi", "omicron", "pi", "varpi", "rho", "varrho", "sigma",
+  "varsigma", "tau", "upsilon", "phi", "varphi", "chi", "psi", "omega",
+  "Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega",
+]);
+
+const TEX_STYLE_COMMANDS = new Set([
+  "mathrm", "mathit", "mathbf", "mathsf", "mathtt", "mathcal", "mathscr", "mathbb", "mathfrak", "boldsymbol", "bm",
+]);
+
+const TEX_DECORATION_COMMANDS = new Set([
+  "hat", "tilde", "widetilde", "widehat", "bar", "overline", "underline", "vec", "dot", "ddot", "check", "breve", "acute", "grave",
+]);
+
+const TEX_IGNORED_GROUP_COMMANDS = new Set(["text", "textrm", "texttt", "operatorname", "url", "href"]);
+
+function isMathIdentifierChar(char) {
+  return /^[A-Za-z]$/u.test(char) || /^\p{Script=Greek}$/u.test(char);
+}
+
+function readBalancedTexGroup(source, start) {
+  if (source[start] !== "{") return null;
+  let depth = 0;
+  for (let index = start; index < source.length; index += 1) {
+    if (source[index] === "\\") {
+      index += 1;
+      continue;
+    }
+    if (source[index] === "{") depth += 1;
+    if (source[index] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return { content: source.slice(start + 1, index), end: index + 1 };
+      }
+    }
+  }
+  return null;
+}
+
+function readTexControlSequence(source, start) {
+  if (source[start] !== "\\") return null;
+  if (source[start + 1] === "\\") return { name: "", raw: "\\\\", end: start + 2 };
+  const named = source.slice(start + 1).match(/^[A-Za-z]+\*?/u);
+  if (named) return { name: named[0], raw: `\\${named[0]}`, end: start + 1 + named[0].length };
+  return { name: source[start + 1] || "", raw: source.slice(start, start + 2), end: Math.min(source.length, start + 2) };
+}
+
+function skipTexWhitespace(source, start) {
+  let index = start;
+  while (/\s/u.test(source[index] || "")) index += 1;
+  return index;
+}
+
+function readTexAtom(source, start) {
+  const index = skipTexWhitespace(source, start);
+  if (index >= source.length) return null;
+  if (source[index] === "{") {
+    const group = readBalancedTexGroup(source, index);
+    if (!group) return { raw: source.slice(index), content: source.slice(index + 1), end: source.length, incomplete: true };
+    return { raw: source.slice(index, group.end), content: group.content, end: group.end };
+  }
+  if (source[index] === "\\") {
+    const command = readTexControlSequence(source, index);
+    return { raw: command.raw, content: command.raw, end: command.end };
+  }
+  const codePoint = [...source.slice(index)][0] || "";
+  return { raw: codePoint, content: codePoint, end: index + codePoint.length };
+}
+
+function readTexScripts(source, start) {
+  const scripts = [];
+  let index = start;
+  while (true) {
+    const markerIndex = skipTexWhitespace(source, index);
+    if (source[markerIndex] !== "_" && source[markerIndex] !== "^") return { scripts, end: index };
+    const atom = readTexAtom(source, markerIndex + 1);
+    if (!atom) return { scripts, end: markerIndex + 1, incomplete: true };
+    scripts.push({ marker: source[markerIndex], content: atom.content, raw: source.slice(markerIndex, atom.end) });
+    index = atom.end;
+    if (atom.incomplete) return { scripts, end: index, incomplete: true };
+  }
+}
+
+function normalizeTexScriptContent(content) {
+  return String(content || "").trim().replace(/\s+/gu, "");
+}
+
+function formatTexScripts(scripts) {
+  return (Array.isArray(scripts) ? scripts : [])
+    .map((script) => `${script.marker}{${normalizeTexScriptContent(script.content)}}`)
+    .join("");
+}
+
+function canonicalizeScannedToken(token) {
+  const value = String(token || "").trim();
+  if (!value) return "";
+  if (/^\\(?:mathcal|mathscr|mathbb|mathfrak|mathrm|mathit|mathbf|mathsf|mathtt|boldsymbol|bm)\{/u.test(value)) {
+    return value.replace(/\s+/gu, "");
+  }
+  return canonicalizeSymbolToken(value);
+}
+
+function equationParserDiagnostics(text) {
+  const source = String(text || "");
+  const unknownSpans = [];
+  const diagnostics = [];
+  const seen = new Set();
+  const addDiagnostic = (code, raw, position, severity = "error") => {
+    const key = `${code}:${position}:${raw}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const span = {
+      code,
+      raw,
+      position,
+      evidence: source.slice(Math.max(0, position - 16), Math.min(source.length, position + String(raw || "").length + 16)),
+    };
+    unknownSpans.push(span);
+    diagnostics.push({ severity, code, message: `Unsupported or incomplete TeX construct at offset ${position}`, span });
+  };
+
+  let depth = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] === "\\") {
+      index += 1;
+      continue;
+    }
+    if (source[index] === "{") depth += 1;
+    if (source[index] === "}") {
+      depth -= 1;
+      if (depth < 0) {
+        addDiagnostic("unbalanced_tex_group", "}", index);
+        depth = 0;
+      }
+    }
+  }
+  if (depth !== 0) {
+    const position = Math.max(0, source.lastIndexOf("{"));
+    addDiagnostic("unbalanced_tex_group", source.slice(position), position);
+  }
+
+  for (const match of source.matchAll(/\\[A-Za-z]+\*?/gu)) {
+    const position = Number(match.index || 0);
+    if (position > 0 && source[position - 1] === "\\") continue;
+    const raw = match[0];
+    const name = raw.slice(1).replace(/\*$/u, "");
+    const known = TEX_STRUCTURAL_COMMANDS.has(name)
+      || TEX_SEMANTIC_COMMANDS.has(name)
+      || TEX_STYLE_COMMANDS.has(name)
+      || TEX_DECORATION_COMMANDS.has(name)
+      || TEX_IGNORED_GROUP_COMMANDS.has(name);
+    if (!known) addDiagnostic("unsupported_tex_command", raw, position);
+  }
+  return { parser_version: TEX_SYMBOL_PARSER_VERSION, unknown_spans: unknownSpans, diagnostics };
+}
+
+function scanMathSymbolsFromEquationText(text) {
   const raw = String(text || "");
-  const sanitized = stripTexStyleWrappers(raw)
-    .replace(/\\(?:label|ref|eqref|autoref|cref|Cref)\{[^}]*\}/g, " ")
-    .replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}/g, " ");
+  const sanitized = raw
+    .replace(/%[^\n]*/gu, " ")
+    .replace(/\\(?:label|ref|eqref|autoref|cref|Cref|cite)\{[^}]*\}/gu, " ")
+    .replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}/gu, " ");
   const tokens = new Set();
-  for (const match of sanitized.matchAll(/\\partial\s*\\Omega/g)) tokens.add("\\partial\\Omega");
-  for (const match of sanitized.matchAll(/\\Omega/g)) tokens.add("\\Omega");
-  for (const match of sanitized.matchAll(/\\(?:theta|omega|gamma|alpha|beta|phi|nu|delta|mu|xi|varepsilon|epsilon)(?:_\{[A-Za-z0-9]+\}|_[A-Za-z0-9])?/g)) tokens.add(match[0]);
-  for (const match of sanitized.matchAll(/\b[a-zA-Z]+_\{[a-zA-Z0-9]+\}/g)) {
-    const startIndex = Number(match.index || 0);
-    if (startIndex > 0 && sanitized[startIndex - 1] === "\\") continue;
-    tokens.add(match[0]);
+  const addToken = (token) => {
+    const normalized = canonicalizeScannedToken(token);
+    if (!normalized || isStructuredArtifactFieldSymbol(normalized) || isGenericDifferentialToken(normalized) || isLikelyDerivativeSubscriptToken(normalized)) return;
+    tokens.add(normalized);
+  };
+
+  for (let index = 0; index < sanitized.length;) {
+    const char = sanitized[index];
+    if (char === "\\") {
+      const command = readTexControlSequence(sanitized, index);
+      if (!command) { index += 1; continue; }
+      const name = command.name.replace(/\*$/u, "");
+      if (TEX_STYLE_COMMANDS.has(name) || TEX_DECORATION_COMMANDS.has(name)) {
+        const atom = readTexAtom(sanitized, command.end);
+        if (atom) {
+          const scripts = readTexScripts(sanitized, atom.end);
+          const wrapper = TEX_STYLE_COMMANDS.has(name) ? `\\${name}{${atom.content}}` : `\\${name}{${atom.content}}`;
+          addToken(`${wrapper}${formatTexScripts(scripts.scripts)}`);
+          index = scripts.end;
+          continue;
+        }
+      }
+      if (TEX_SEMANTIC_COMMANDS.has(name)) {
+        const scripts = readTexScripts(sanitized, command.end);
+        addToken(`${command.raw.replace(/\*$/u, "")}${formatTexScripts(scripts.scripts)}`);
+        index = scripts.end;
+        continue;
+      }
+      if (TEX_IGNORED_GROUP_COMMANDS.has(name) || name === "begin" || name === "end") {
+        const atom = readTexAtom(sanitized, command.end);
+        index = atom ? atom.end : command.end;
+        continue;
+      }
+      index = command.end;
+      continue;
+    }
+    if (isMathIdentifierChar(char)) {
+      let end = index + char.length;
+      while (end < sanitized.length && isMathIdentifierChar(sanitized[end])) end += sanitized[end].length;
+      const identifier = sanitized.slice(index, end);
+      const scripts = readTexScripts(sanitized, end);
+      const hasScripts = scripts.scripts.length > 0;
+      const differential = /^d[A-Za-z]+$/u.test(identifier);
+      if (hasScripts && !differential) {
+        addToken(`${identifier}${formatTexScripts(scripts.scripts)}`);
+        index = scripts.end;
+        continue;
+      }
+      if (identifier.length === 1 && !differential) addToken(`${identifier}${hasScripts ? formatTexScripts(scripts.scripts) : ""}`);
+      index = hasScripts ? scripts.end : end;
+      continue;
+    }
+    index += [...sanitized.slice(index)][0]?.length || 1;
   }
-  for (const match of sanitized.matchAll(/\b[a-zA-Z]+_[a-zA-Z0-9]\b/g)) {
-    const startIndex = Number(match.index || 0);
-    if (startIndex > 0 && sanitized[startIndex - 1] === "\\") continue;
-    tokens.add(match[0]);
+
+  const parserDiagnostics = equationParserDiagnostics(raw);
+  if (tokens.size === 0 && sanitized.trim() && parserDiagnostics.diagnostics.length === 0) {
+    parserDiagnostics.diagnostics.push({ severity: "error", code: "no_likely_visible_equation_symbols", message: "No deterministic equation symbols were found" });
   }
-  for (const match of sanitized.matchAll(/\bg\([A-Za-z]\)/g)) tokens.add(match[0]);
-  const ignore = new Set([
-    "\\alpha",
-    "\\phi",
-    "\\nu",
-    "equation_blocks",
-    "r_l",
-    "z_l",
-    "x_l",
-    "\\theta_l",
-  ]);
-  return uniqueStrings([...tokens]
-    .map(canonicalizeSymbolToken)
-    .filter((token) => token
-      && !ignore.has(token)
-      && !isStructuredArtifactFieldSymbol(token)
-      && !isGenericDifferentialToken(token)
-      && !isLikelyDerivativeSubscriptToken(token)));
+  return {
+    parser_version: TEX_SYMBOL_PARSER_VERSION,
+    deterministic_symbols: uniqueStrings([...tokens]),
+    unknown_spans: parserDiagnostics.unknown_spans,
+    diagnostics: parserDiagnostics.diagnostics,
+  };
+}
+
+function extractLikelyMathSymbolsFromEquationText(text, options = {}) {
+  const parsed = scanMathSymbolsFromEquationText(text);
+  return options?.returnDiagnostics === true ? parsed : parsed.deterministic_symbols;
 }
 
 module.exports = {
   canonicalizeSymbolToken,
   escapeNonSubscriptUnderscores,
   extractLikelyMathSymbolsFromEquationText,
+  scanMathSymbolsFromEquationText,
+  TEX_SYMBOL_PARSER_VERSION,
   isStructuredArtifactFieldSymbol,
   normalizeLooseSubscriptBraces,
   normalizeNotationSymbolText,
