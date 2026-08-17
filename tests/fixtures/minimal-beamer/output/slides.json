@@ -1,0 +1,75 @@
+{
+  "slides": [
+    {
+      "slide_id": "s-route",
+      "kind": "roadmap",
+      "title": "ROADMAP",
+      "bullets": ["路线图：问题、方法、结论预告"]
+    },
+    {
+      "slide_id": "s-method",
+      "kind": "method",
+      "title": "Method",
+      "bullets": ["参数在公式中首次定义，误差项保持可见。"],
+      "equation_blocks": [
+        {
+          "label": "Eq. (1)",
+          "latex": "x_t = \\alpha + \\varepsilon_t",
+          "equation_numbers": ["1"],
+          "explanation": "参数与误差项的线性关系。"
+        }
+      ]
+    },
+    {
+      "slide_id": "s-conclusion",
+      "kind": "conclusion-preview",
+      "title": "CONCLUSION_PREVIEW",
+      "bullets": ["结论预告：该关系可以通过确定性门禁验证。"]
+    }
+  ],
+  "equation_coverage": [
+    {
+      "source_label": "Eq. (1)",
+      "status": "covered",
+      "equation_numbers": ["1"],
+      "slide_ids": ["s-method"]
+    }
+  ],
+  "notation_coverage": [
+    {
+      "symbol": "\\alpha",
+      "status": "defined",
+      "first_defined_slide_ids": ["s-method"],
+      "used_slide_ids": ["s-method"],
+      "defined_on_first_visible_use": true,
+      "source_paragraph_ids": ["p2"],
+      "source_quote": "x_t = \\alpha + \\varepsilon_t",
+      "source_definition_summary": "线性关系中的参数"
+    },
+    {
+      "symbol": "\\varepsilon",
+      "status": "defined",
+      "first_defined_slide_ids": ["s-method"],
+      "used_slide_ids": ["s-method"],
+      "defined_on_first_visible_use": true,
+      "source_paragraph_ids": ["p2"],
+      "source_quote": "x_t = \\alpha + \\varepsilon_t",
+      "source_definition_summary": "误差项"
+    }
+  ],
+  "figure_coverage": {
+    "status": "zero_inventory",
+    "count": 0
+  },
+  "table_coverage": {
+    "status": "zero_inventory",
+    "count": 0
+  },
+  "formal_statement_coverage": [
+    {
+      "source_label": "Definition 1",
+      "status": "covered",
+      "slide_ids": ["s-method"]
+    }
+  ]
+}

@@ -4,6 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
+const PACKAGE = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+
 const IMAGE_CONTENT_TYPE_EXT = {
   "image/png": ".png",
   "image/jpeg": ".jpg",
@@ -238,6 +240,9 @@ async function main() {
 
   const summary = {
     source_file: sourceFile,
+    source_sha256: sha256(fs.readFileSync(sourceFile)),
+    runner_version: PACKAGE.version,
+    generation_stage: "phase-1-inventory",
     task_dir: taskDir,
     mode,
     task_scope: taskScope,

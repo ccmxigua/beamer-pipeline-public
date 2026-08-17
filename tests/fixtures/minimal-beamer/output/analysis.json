@@ -1,0 +1,86 @@
+{
+  "paragraph_ledger": [
+    {
+      "paragraph_id": "p1",
+      "summary_sentence": "样例说明验证流程包含路线图与结论预告。",
+      "source_excerpt": "The example contains a roadmap and a conclusion preview."
+    },
+    {
+      "paragraph_id": "p2",
+      "summary_sentence": "样例用一个线性关系定义参数并展示误差项。",
+      "source_excerpt": "The linear relation defines a parameter and an error term."
+    }
+  ],
+  "equations": [
+    {
+      "source_label": "Eq. (1)",
+      "equation_numbers": ["1"],
+      "latex": "x_t = \\alpha + \\varepsilon_t",
+      "explanation": "参数与误差项的线性关系。"
+    }
+  ],
+  "equation_coverage": [
+    {
+      "source_label": "Eq. (1)",
+      "status": "covered",
+      "equation_numbers": ["1"],
+      "slide_ids": ["s-method"]
+    }
+  ],
+  "figure_inventory": [],
+  "figure_coverage": {
+    "status": "zero_inventory",
+    "count": 0
+  },
+  "table_inventory": [],
+  "table_coverage": {
+    "status": "zero_inventory",
+    "count": 0
+  },
+  "formal_statement_inventory": [
+    {
+      "source_label": "Definition 1",
+      "kind": "definition",
+      "statement": "参数 \\alpha 是线性关系中的常数项。"
+    }
+  ],
+  "formal_statement_coverage": [
+    {
+      "source_label": "Definition 1",
+      "status": "covered",
+      "slide_ids": ["s-method"]
+    }
+  ],
+  "notation_inventory": [
+    {
+      "symbol": "\\alpha",
+      "meaning": "线性关系中的参数"
+    },
+    {
+      "symbol": "\\varepsilon",
+      "meaning": "误差项"
+    }
+  ],
+  "notation_coverage": [
+    {
+      "symbol": "\\alpha",
+      "status": "defined",
+      "first_defined_slide_ids": ["s-method"],
+      "used_slide_ids": ["s-method"],
+      "defined_on_first_visible_use": true,
+      "source_paragraph_ids": ["p2"],
+      "source_quote": "x_t = \\alpha + \\varepsilon_t",
+      "source_definition_summary": "线性关系中的参数"
+    },
+    {
+      "symbol": "\\varepsilon",
+      "status": "defined",
+      "first_defined_slide_ids": ["s-method"],
+      "used_slide_ids": ["s-method"],
+      "defined_on_first_visible_use": true,
+      "source_paragraph_ids": ["p2"],
+      "source_quote": "x_t = \\alpha + \\varepsilon_t",
+      "source_definition_summary": "误差项"
+    }
+  ]
+}

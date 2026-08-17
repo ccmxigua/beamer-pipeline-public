@@ -12,6 +12,17 @@ clawhub install beamer-pipeline-public
 
 See [SKILL.md](./SKILL.md) for full documentation.
 
+## Quality gates
+
+```bash
+npm run verify:repo
+npm run verify:output -- --out out --source paper.md
+npm run verify
+npm run setup-hooks
+```
+
+The checks are deterministic and read-only. CI compiles the bundled fixture without calling an agent, model, Telegram, OpenClaw runtime, or private database.
+
 ## License
 
 MIT-0

@@ -1,0 +1,5 @@
+{
+  "pdf_markers": ["ROADMAP", "Method", "CONCLUSION_PREVIEW"],
+  "slide_markers": ["ROADMAP", "CONCLUSION_PREVIEW", "\\alpha"],
+  "forbidden_pdf_markers": ["core_message", "source_paragraph_ids", "这页负责", "服务于未读论文听众"]
+}

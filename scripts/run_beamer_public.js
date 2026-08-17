@@ -3,6 +3,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const {
   DECK_PIPELINE_PHASE_BLUEPRINTS,
@@ -12,6 +13,9 @@ const {
   requiredArtifactNamesForPhase,
   summarizePhase,
 } = require("./beamer_phase_blueprint");
+const { verifyOutputDirectory } = require("./quality_gate");
+
+const PACKAGE = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 
 const DEFAULT_AGENT_CMD = "openclaw agent --agent {role} --message \"$(cat {prompt})\"";
 
@@ -88,7 +92,7 @@ function printHelp() {
     "  --dry-run                print the 7-phase plan and required artifacts without invoking an agent",
     "  --no-agent               write prompts only, skip all agent invocations (for inspection)",
     "  --phase <1-7>            run exactly one phase",
-    "  --validate-phase <2-6>   validate existing artifacts for one phase gate",
+    "  --validate-phase <2-7>   validate existing artifacts for one phase gate",
     "  --agent-cmd <command>    command used to produce/repair artifacts for each phase (default: openclaw agent --agent {role} --message \"$(cat {prompt})\")",
     "                           placeholders: {prompt} {phase} {phaseName} {role} {out} {input}",
     "  --latex-cmd <command>    LaTeX command for phase 5, default: LATEXMK_BIN or latexmk",
@@ -118,6 +122,10 @@ function writeText(filePath, content) {
 
 function readJson(filePath) {
   return JSON.parse(readText(filePath));
+}
+
+function sha256File(filePath) {
+  return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
 }
 
 function fileExists(filePath) {
@@ -244,7 +252,7 @@ function validatePhase(out, phase) {
 
 function compileLatex(out, latexCmd) {
   if (!artifactExists(out, "main.tex")) return { skipped: true, reason: "main.tex missing" };
-  const args = latexCmd === "latexmk"
+  const args = path.basename(String(latexCmd || "")).toLowerCase().startsWith("latexmk")
     ? ["-pdf", "-xelatex", "-interaction=nonstopmode", "-halt-on-error", "main.tex"]
     : ["main.tex"];
   const result = spawnSync(latexCmd, args, {
@@ -257,6 +265,7 @@ function compileLatex(out, latexCmd) {
   return {
     skipped: false,
     status: result.status,
+    error: result.error ? result.error.message : "",
     stdout: result.stdout || "",
     stderr: result.stderr || "",
   };
@@ -321,6 +330,18 @@ function initializeWorkspace(skillRoot, options) {
   let assetSummary = "asset preparation skipped by --skip-assets";
   if (!options.skipAssets) {
     assetSummary = runPrepareAssets(skillRoot, options.input, options.out) || "asset preparation completed";
+  } else if (!fileExists(paths.assetManifest)) {
+    writeText(paths.assetManifest, `${JSON.stringify({
+      source_file: options.input,
+      source_sha256: options.sourceSha256,
+      runner_version: PACKAGE.version,
+      generation_stage: "phase-1-inventory",
+      mode: "beamer",
+      task_scope: "skip-assets",
+      generated_at: new Date().toISOString(),
+      counts: { discovered: 0, success: 0, failed: 0, skipped: 0, duplicate: 0 },
+      items: [],
+    }, null, 2)}\n`);
   }
 
   writeText(paths.contract, `${contract}\n\n## Current task\n\nSource file: ${options.input}\nOutput directory: ${options.out}\nSource basename: ${sourceBase}\n\nUse the source file and generated asset_manifest.json to produce analysis.json, slides.json, main.tex, and main.pdf when feasible.\n`);
@@ -347,10 +368,6 @@ function printDryRun(options) {
 
 function runOnePhase(options, phase) {
   appendPhaseLog(options.out, { phase: phase.index, name: phase.name, event: "start" });
-  if (phase.index === 5) {
-    const compileResult = compileLatex(options.out, options.latexCmd);
-    appendPhaseLog(options.out, { phase: phase.index, name: phase.name, event: "latex", result: compileResult.skipped ? compileResult : { status: compileResult.status } });
-  }
 
   const effectiveAgentCmd = options.agentCmd || (!options.noAgent ? DEFAULT_AGENT_CMD : "");
   if (effectiveAgentCmd) {
@@ -366,10 +383,36 @@ function runOnePhase(options, phase) {
     appendPhaseLog(options.out, { phase: phase.index, name: phase.name, event: "prompt_written_no_agent" });
   }
 
+  if (phase.index === 5) {
+    const compileResult = compileLatex(options.out, options.latexCmd);
+    appendPhaseLog(options.out, {
+      phase: phase.index,
+      name: phase.name,
+      event: "latex",
+      result: compileResult.skipped ? compileResult : { status: compileResult.status, error: compileResult.error },
+    });
+    if (compileResult.skipped || compileResult.status !== 0 || compileResult.error) {
+      fail(`final main.tex compilation failed in ${summarizePhase(phase)}; fix main.tex before continuing`);
+    }
+  }
+
   const errors = validatePhase(options.out, phase);
   appendPhaseLog(options.out, { phase: phase.index, name: phase.name, event: "validate", errors });
   if (errors.length > 0) {
     fail(`${summarizePhase(phase)} validation failed:\n- ${errors.join("\n- ")}`);
+  }
+  if (phase.index === 7) {
+    const gate = verifyOutputDirectory({
+      outDirectory: options.out,
+      sourcePath: options.input,
+      latexCommand: options.latexCmd,
+      requireFinalStage: false,
+      artifactDirectory: path.join(options.out, "quality-gate"),
+    });
+    appendPhaseLog(options.out, { phase: phase.index, name: phase.name, event: "quality_gate", status: gate.status, failures: gate.failures });
+    if (gate.status !== "pass") {
+      fail(`final quality gate failed in ${summarizePhase(phase)}; see quality-gate artifacts in ${options.out}`);
+    }
   }
   appendPhaseLog(options.out, { phase: phase.index, name: phase.name, event: "done" });
   return { phase: phase.index, name: phase.name, ok: true };
@@ -378,6 +421,8 @@ function runOnePhase(options, phase) {
 function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!fs.existsSync(options.input)) fail(`input file not found: ${options.input}`);
+  options.sourceSha256 = sha256File(options.input);
+  options.runnerVersion = PACKAGE.version;
   const skillRoot = path.resolve(__dirname, "..");
   const init = initializeWorkspace(skillRoot, options);
 
@@ -398,7 +443,18 @@ function main() {
   }
   if (options.validatePhase) {
     const phase = getBeamerPipelinePhase(options.validatePhase);
-    if (phase.index < 2 || phase.index > 6) fail("--validate-phase currently supports phases 2-6");
+    if (phase.index < 2 || phase.index > 7) fail("--validate-phase supports phases 2-7");
+    if (phase.index === 7) {
+      const gate = verifyOutputDirectory({
+        outDirectory: options.out,
+        sourcePath: options.input,
+        latexCommand: options.latexCmd,
+        artifactDirectory: path.join(options.out, "quality-gate"),
+      });
+      if (gate.status !== "pass") fail(`${summarizePhase(phase)} quality gate failed; see quality-gate artifacts in ${options.out}`);
+      process.stdout.write(`${summarizePhase(phase)} quality gate passed.\n`);
+      return;
+    }
     const errors = validatePhase(options.out, phase);
     if (errors.length > 0) fail(`${summarizePhase(phase)} validation failed:\n- ${errors.join("\n- ")}`);
     process.stdout.write(`${summarizePhase(phase)} validation passed.\n`);
@@ -409,7 +465,18 @@ function main() {
   const completed = [];
   for (const phase of phases) {
     completed.push(runOnePhase(options, phase));
-    writeState(options.out, { input: options.input, out: options.out, completed, total: DECK_PIPELINE_TOTAL_PHASES });
+    const currentPhase = phase.index;
+    writeState(options.out, {
+      input: options.input,
+      out: options.out,
+      source_sha256: options.sourceSha256,
+      runner_version: options.runnerVersion,
+      current_phase: currentPhase,
+      generation_stage: phase.name,
+      generated_at: new Date().toISOString(),
+      completed,
+      total: DECK_PIPELINE_TOTAL_PHASES,
+    });
   }
   process.stdout.write(`Beamer seven-phase pipeline completed: ${completed.map((item) => item.name).join(", ")}\n`);
 }

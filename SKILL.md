@@ -2,13 +2,14 @@
 
 Convert academic papers or structured paper notes into a Chinese academic Beamer deliverable through the same seven-phase pipeline shape as the original `/beamer` shortcut, while keeping the public package free of private Telegram queue, worker, session, and local-path coupling.
 
-## v0.3.0
+## v0.3.1
 
 - Removed all hardcoded `~/clawd/*` paths in artifact-search roots; replaced with `~/.openclaw/*` equivalents so the skill runs correctly on any OpenClaw installation.
 - Added `run_agent_role.js` with shared agent-role dispatch logic (programmer/reviewer/tester).
 - Added full repair/scanner script suite: equation coverage repair, instruction leak repair, notation coverage repair, strategy placeholder repair, equation coverage scanner, slide symbol scanner, and coverage status.
 - Enhanced `deck_language_render_guards.js` for output language constraints.
-- All 15 JS scripts pass `node -c` syntax verification.
+- All repository JS scripts pass `node --check` syntax verification.
+- Added deterministic repository/output quality gates, a no-agent fixture, versioned Git hooks, and a GitHub Actions workflow.
 
 ## What this skill does
 
@@ -53,6 +54,10 @@ node scripts/run_beamer_public.js --input paper.md --out out --dry-run
 node scripts/run_beamer_public.js --input paper.md --out out --init-only
 node scripts/run_beamer_public.js --input paper.md --out out --phase 1 --agent-cmd 'your-agent --prompt {prompt}'
 node scripts/run_beamer_public.js --input paper.md --out out --validate-phase 5
+npm run verify:repo
+npm run verify:output -- --out out --source paper.md --report out/quality-gate-report.json
+npm run verify -- --report quality-gate-report.json
+npm run setup-hooks
 ```
 
 Supported options:
@@ -60,10 +65,24 @@ Supported options:
 - `--init-only`: prepare workspace, localized assets, and contract only.
 - `--dry-run`: print the seven-phase plan and required artifacts.
 - `--phase <1-7>`: run one phase.
-- `--validate-phase <2-6>`: validate existing artifacts for a phase gate.
+- `--validate-phase <2-7>`: validate existing artifacts for a phase gate.
 - `--agent-cmd <command>`: command used to produce/repair artifacts for each phase.
 - `--latex-cmd <command>`: LaTeX command for phase 5, default `LATEXMK_BIN` or `latexmk`.
 - `--skip-assets`: skip `prepare_task_assets.js`.
+
+## Automatic quality gates
+
+The repository has three deterministic verification entry points:
+
+- `npm run verify:repo` checks Node syntax, repository shape, conflict markers, tracked TeX build artifacts, and the existing smoke command.
+- `npm run verify:output -- --out <output-dir> --source <source-file>` checks artifact identity, JSON structure, coverage, notation first use, scanner dry-runs, instruction leaks, strategy placeholders, language/render guards, LaTeX compilation, PDF readability, and expected markers when supplied. Add `--report <path>` for a machine-readable JSON report. Add `--no-compile` only when a trusted CI step has already compiled the output.
+- `npm run verify -- --report <path>` runs the built-in tests, repository gate, and deterministic no-agent fixture gate, and can write one aggregate machine-readable JSON report.
+
+All blocking gates are read-only: repair scripts are called in dry-run mode and never write `slides.json`, `main.tex`, or other output artifacts. The fixture records `source_sha256`, `runner_version`, and a completed seven-phase state so an output copied from another source or generation cannot silently pass.
+
+After a fresh clone, enable local feedback once with `npm run setup-hooks`. The versioned `pre-commit` hook runs the repository gate and staged diff check; `pre-push` runs the full gate. Hooks can be bypassed by Git, so the authoritative merge gate is `.github/workflows/quality.yml`, which compiles the fixture in a pinned TeX Live environment without invoking an agent or private runtime.
+
+The workflow file does not change GitHub repository settings. An administrator must mark the `quality-gate` workflow check as required in branch protection/rulesets, require pull requests, and disable direct pushes to `main` if those merge policies are desired.
 
 `--agent-cmd` placeholders:
 

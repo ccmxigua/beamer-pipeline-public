@@ -408,4 +408,6 @@ function main() {
   scanAndFix(targetPath, dryRun, analysisPath);
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { scanAndFix };

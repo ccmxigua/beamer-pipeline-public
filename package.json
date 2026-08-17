@@ -9,7 +9,13 @@
   },
   "scripts": {
     "help": "node scripts/run_beamer_public.js --help",
-    "smoke": "node scripts/run_beamer_public.js --help && node scripts/run_beamer_public.js --input examples/sample-paper.md --out /tmp/beamer-pipeline-public-smoke --skip-assets --dry-run"
+    "smoke": "node scripts/run_beamer_public.js --help && node scripts/run_beamer_public.js --input examples/sample-paper.md --out /tmp/beamer-pipeline-public-smoke --skip-assets --dry-run",
+    "test": "node --test tests/*.test.js",
+    "verify:repo": "node scripts/verify_repo.js",
+    "verify:output": "node scripts/verify_output.js",
+    "verify:fixture": "node scripts/verify_fixture.js",
+    "verify": "node scripts/verify.js",
+    "setup-hooks": "git config core.hooksPath .githooks"
   },
   "engines": {
     "node": ">=18"
