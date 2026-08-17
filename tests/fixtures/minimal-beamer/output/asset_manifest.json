@@ -1,0 +1,14 @@
+{
+  "source_file": "input.md",
+  "source_sha256": "a6904598df2f23b3a214884796d1104e0fd1b5ea9b643e8e2348dc37ea33392f",
+  "runner_version": "0.3.1",
+  "mode": "beamer",
+  "task_scope": "deterministic-fixture",
+  "generated_at": "2026-08-17T00:00:00.000Z",
+  "counts": {
+    "figures": 0,
+    "tables": 0,
+    "equations": 1
+  },
+  "items": []
+}

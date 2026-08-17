@@ -1,0 +1,48 @@
+name: quality-gate
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 18
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18.x
+
+      - name: Install PDF inspection tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
+      - name: Compile deterministic fixture with pinned TeX Live
+        uses: xu-cheng/latex-action@4.1.0
+        with:
+          texlive_version: "2026"
+          os: debian
+          root_file: main.tex
+          working_directory: tests/fixtures/minimal-beamer/output
+          latexmk_use_xelatex: true
+
+      - name: Run the complete quality gate against the compiled fixture
+        run: npm run verify -- --no-compile --report quality-gate-report.json
+
+      - name: Upload quality-gate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beamer-quality-gate-evidence
+          if-no-files-found: warn
+          path: |
+            quality-gate-report.json
+            tests/fixtures/minimal-beamer/output/main.pdf
+            tests/fixtures/minimal-beamer/output/main.log

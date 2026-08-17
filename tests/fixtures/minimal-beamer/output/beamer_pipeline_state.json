@@ -1,0 +1,19 @@
+{
+  "input": "input.md",
+  "out": "output",
+  "source_sha256": "a6904598df2f23b3a214884796d1104e0fd1b5ea9b643e8e2348dc37ea33392f",
+  "runner_version": "0.3.1",
+  "current_phase": 7,
+  "generation_stage": "final_acceptance_delivery",
+  "generated_at": "2026-08-17T00:00:00.000Z",
+  "completed": [
+    {"phase": 1, "name": "inventory", "ok": true},
+    {"phase": 2, "name": "analysis", "ok": true},
+    {"phase": 3, "name": "slide_plan", "ok": true},
+    {"phase": 4, "name": "notation", "ok": true},
+    {"phase": 5, "name": "compile", "ok": true},
+    {"phase": 6, "name": "review", "ok": true},
+    {"phase": 7, "name": "acceptance", "ok": true}
+  ],
+  "total": 7
+}
