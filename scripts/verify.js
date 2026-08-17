@@ -38,13 +38,14 @@ function tail(value, max = 4000) {
   return text.length <= max ? text : text.slice(-max);
 }
 
-function runTests() {
+function runTests({ compile = true } = {}) {
   const testFiles = fs.readdirSync(path.join(REPO_ROOT, "tests"))
     .filter((name) => name.endsWith(".test.js"))
     .sort()
     .map((name) => path.join("tests", name));
   const result = spawnSync(process.execPath, ["--test", ...testFiles], {
     cwd: REPO_ROOT,
+    env: { ...process.env, BEAMER_VERIFY_NO_COMPILE: compile ? "0" : "1" },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 300000,
@@ -71,6 +72,10 @@ function printSummary(report) {
   process.stdout.write(`[${report.repository.status.toUpperCase()}] verify:repo\n`);
   process.stdout.write(`[${report.fixture.status.toUpperCase()}] verify:fixture\n`);
   process.stdout.write(`verify ${report.status.toUpperCase()}\n`);
+  if (report.tests.status === "fail") {
+    if (report.tests.stdout_tail) process.stdout.write(`${report.tests.stdout_tail}\n`);
+    if (report.tests.stderr_tail) process.stderr.write(`${report.tests.stderr_tail}\n`);
+  }
 }
 
 function main() {
@@ -83,7 +88,7 @@ function main() {
     return;
   }
 
-  const tests = runTests();
+  const tests = runTests({ compile: options.compile });
   const repository = verifyRepository();
   let fixture;
   try {

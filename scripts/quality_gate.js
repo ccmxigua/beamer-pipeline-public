@@ -109,6 +109,47 @@ function coverageEntries(value) {
   return [];
 }
 
+function identityTokens(entry) {
+  const fields = [
+    "id",
+    "source_label",
+    "label",
+    "name",
+    "title",
+    "equation_id",
+    "equation_label",
+    "equation_numbers",
+    "numbers",
+    "number",
+    "figure_id",
+    "table_id",
+    "statement_id",
+    "asset_id",
+    "path",
+    "order",
+  ];
+  const tokens = new Set();
+  for (const field of fields) {
+    const value = entry?.[field];
+    const values = Array.isArray(value) ? value : [value];
+    for (const item of values) {
+      if (item === null || item === undefined || isPlainObject(item)) continue;
+      const normalized = String(item).trim().toLowerCase().replace(/\s+/g, " ");
+      if (normalized) tokens.add(normalized);
+    }
+  }
+  return tokens;
+}
+
+function intersectingIdentityEntries(inventory, entries) {
+  const inventoryTokens = inventory.map(identityTokens);
+  const coverageTokens = entries.map(identityTokens);
+  if (!inventoryTokens.every((tokens) => tokens.size > 0) || !coverageTokens.every((tokens) => tokens.size > 0)) return [];
+  return inventory.filter((item, index) => !coverageTokens.some((tokens) => (
+    [...inventoryTokens[index]].some((token) => tokens.has(token))
+  )));
+}
+
 function unresolvedEntries(entries) {
   return entries.filter((entry) => BLOCKING_STATUS_RE.test(String(entry?.status || "")));
 }
@@ -290,8 +331,19 @@ function checkCoverage(report, analysis, slides) {
     const coverage = coverageValue(slides, spec.coverageKeys) ?? coverageValue(analysis, spec.coverageKeys);
     const entries = coverageEntries(coverage);
 
-    if (inventory.length > 0 && entries.length === 0) {
-      addCheck(report, `${spec.name}-coverage`, "fail", `inventory contains ${inventory.length} entries but coverage is empty`);
+    const underrepresented = inventory.length > entries.length;
+    const unmatched = underrepresented ? inventory.slice(entries.length) : intersectingIdentityEntries(inventory, entries);
+    if (inventory.length > 0 && hasZeroInventory(coverage)) {
+      addCheck(report, `${spec.name}-coverage`, "fail", `inventory contains ${inventory.length} entries but coverage declares zero inventory`);
+      continue;
+    }
+
+    if (underrepresented || unmatched.length > 0) {
+      addCheck(report, `${spec.name}-coverage`, "fail", {
+        inventory_count: inventory.length,
+        coverage_count: entries.length,
+        missing_inventory: unmatched.map((entry) => entry.source_label || entry.label || entry.id || entry.name || "unknown"),
+      });
       continue;
     }
 
@@ -463,22 +515,41 @@ function verifyOutputDirectory(options = {}) {
     }
 
     const completed = Array.isArray(state.completed) ? state.completed : [];
-    const lastPhase = completed.reduce((max, entry) => Math.max(max, Number(entry?.phase || 0)), 0);
+    const phaseStatus = new Map();
+    for (const entry of completed) {
+      const phase = Number(entry?.phase || 0);
+      if (!Number.isInteger(phase) || phase < 1) continue;
+      const successful = entry?.ok === true;
+      phaseStatus.set(phase, phaseStatus.has(phase) ? phaseStatus.get(phase) && successful : successful);
+    }
+    const completedPhases = [...phaseStatus.keys()].sort((left, right) => left - right);
+    const requiredPhases = [1, 2, 3, 4, 5, 6, 7];
+    const missingPhases = requiredPhases.filter((phase) => phaseStatus.get(phase) !== true);
+    const lastPhase = completedPhases.length > 0 ? completedPhases[completedPhases.length - 1] : 0;
     const currentPhase = Number(state.current_phase || 0);
     const generationStage = String(state.generation_stage || "");
-    const stageMatchesHistory = currentPhase > 0 && currentPhase === lastPhase;
+    const currentEntry = [...completed].reverse().find((entry) => Number(entry?.phase || 0) === currentPhase);
+    const stageMatchesHistory = currentPhase > 0 && currentPhase === lastPhase && currentEntry?.ok === true;
     const finalStageValid = options.requireFinalStage === false
       ? stageMatchesHistory
-      : stageMatchesHistory && currentPhase >= 7 && generationStage === "final_acceptance_delivery";
+      : stageMatchesHistory && currentPhase === 7 && generationStage === "final_acceptance_delivery" && missingPhases.length === 0;
     if (!finalStageValid) {
       addCheck(report, "pipeline-stage", "fail", {
         last_completed_phase: lastPhase,
         current_phase: currentPhase,
         generation_stage: generationStage,
+        completed_phases: completedPhases,
+        missing_phases: options.requireFinalStage === false ? [] : missingPhases,
         required: options.requireFinalStage === false ? "current phase must match completed history" : "phase 7 final_acceptance_delivery",
       });
     } else {
-      addCheck(report, "pipeline-stage", "pass", { last_completed_phase: lastPhase, current_phase: currentPhase, generation_stage: generationStage, final_stage_required: options.requireFinalStage !== false });
+      addCheck(report, "pipeline-stage", "pass", {
+        last_completed_phase: lastPhase,
+        current_phase: currentPhase,
+        generation_stage: generationStage,
+        completed_phases: completedPhases,
+        final_stage_required: options.requireFinalStage !== false,
+      });
     }
   }
 

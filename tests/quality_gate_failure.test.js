@@ -18,6 +18,8 @@ const sourceFixture = path.join(fixtureRoot, "input.md");
 let testRoot;
 let baselineOutput;
 let baselineSource;
+const NO_COMPILE = process.env.BEAMER_VERIFY_NO_COMPILE === "1";
+const SKIP_PDF_TESTS = NO_COMPILE && !fs.existsSync(path.join(fixtureRoot, "output", "main.pdf"));
 
 function copyJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -43,7 +45,7 @@ function runCase(name, mutate, options = {}) {
     outDirectory: context.outputDirectory,
     sourcePath: context.sourcePath,
     expectedRequired: true,
-    compile: options.compile !== false,
+    compile: options.compile !== false && !NO_COMPILE,
     latexCommand: options.latexCommand || "latexmk",
   });
 }
@@ -58,6 +60,8 @@ test.before(() => {
   baselineSource = path.join(testRoot, "baseline-input.md");
   fs.cpSync(path.join(fixtureRoot, "output"), baselineOutput, { recursive: true });
   fs.copyFileSync(sourceFixture, baselineSource);
+
+  if (NO_COMPILE) return;
 
   const compileResult = compileInTemporaryDirectory(baselineOutput, "latexmk");
   assert.equal(compileResult.ok, true, compileResult.error || compileResult.log);
@@ -75,6 +79,21 @@ test("planned equation coverage is blocking", () => {
     const slides = copyJson(slidesPath);
     slides.equation_coverage[0].status = "planned";
     writeJson(slidesPath, slides);
+  }, { compile: false });
+  assert.equal(report.status, "fail");
+  assert.ok(failureIds(report).includes("equation-coverage"));
+});
+
+test("coverage cannot undercount the source inventory", () => {
+  const report = runCase("undercounted-equation", ({ outputDirectory }) => {
+    const analysisPath = path.join(outputDirectory, "analysis.json");
+    const analysis = copyJson(analysisPath);
+    analysis.equations.push({
+      source_label: "Eq. (2)",
+      equation_numbers: ["2"],
+      latex: "y_t = x_t + 1",
+    });
+    writeJson(analysisPath, analysis);
   }, { compile: false });
   assert.equal(report.status, "fail");
   assert.ok(failureIds(report).includes("equation-coverage"));
@@ -135,7 +154,18 @@ test("old or incomplete generation stage is blocking", () => {
   assert.ok(failureIds(report).includes("pipeline-stage"));
 });
 
-test("missing or stale PDF is blocking", () => {
+test("final output requires every successful pipeline phase", () => {
+  const report = runCase("missing-phase-history", ({ outputDirectory }) => {
+    const statePath = path.join(outputDirectory, "beamer_pipeline_state.json");
+    const state = copyJson(statePath);
+    state.completed = state.completed.filter((entry) => entry.phase !== 3);
+    writeJson(statePath, state);
+  }, { compile: false });
+  assert.equal(report.status, "fail");
+  assert.ok(failureIds(report).includes("pipeline-stage"));
+});
+
+test("missing or stale PDF is blocking", { skip: SKIP_PDF_TESTS }, () => {
   const missingPdf = runCase("missing-pdf", ({ outputDirectory }) => {
     fs.unlinkSync(path.join(outputDirectory, "main.pdf"));
   }, { compile: false });
@@ -152,7 +182,7 @@ test("missing or stale PDF is blocking", () => {
   assert.ok(failureIds(stalePdf).includes("pdf-freshness"));
 });
 
-test("LaTeX errors are blocking and leave the canonical output untouched", () => {
+test("LaTeX errors are blocking and leave the canonical output untouched", { skip: NO_COMPILE }, () => {
   const report = runCase("latex-error", ({ outputDirectory }) => {
     const texPath = path.join(outputDirectory, "main.tex");
     const tex = fs.readFileSync(texPath, "utf8").replace("\\end{document}", "\\undefinedFixtureCommand\n\\end{document}");
@@ -163,7 +193,7 @@ test("LaTeX errors are blocking and leave the canonical output untouched", () =>
   assert.match(fs.readFileSync(path.join(baselineOutput, "main.tex"), "utf8"), /Deterministic Fixture/);
 });
 
-test("expected PDF markers are blocking", () => {
+test("expected PDF markers are blocking", { skip: SKIP_PDF_TESTS }, () => {
   const report = runCase("missing-marker", ({ outputDirectory }) => {
     const expectedPath = path.join(outputDirectory, "expected.json");
     const expected = copyJson(expectedPath);
